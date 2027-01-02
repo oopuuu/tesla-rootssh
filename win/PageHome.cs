@@ -48,6 +48,7 @@ internal static class PageHome
         var ninfo = Ui.Sub1("电脑 IP：—    MAC：—    （自动尝试全部 IP）"); ninfo.Location = new Point(24, y + 34); Add(ninfo);
         void LoadNic()
         {
+            var prevIp = (nic.SelectedIndex >= 0 && nic.SelectedIndex < nics.Count) ? nics[nic.SelectedIndex].ip : "";
             nic.Items.Clear(); nics.Clear(); allIps.Clear();
             foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
             {
@@ -63,7 +64,11 @@ internal static class PageHome
                 allIps.Add(t);
                 if (!ip.StartsWith("169.254")) { nics.Add(t); nic.Items.Add($"{ni.Name} | {ip} | {mac}"); }
             }
-            if (nic.Items.Count > 0) nic.SelectedIndex = 0;
+            if (nic.Items.Count > 0)
+            {
+                int keep = string.IsNullOrEmpty(prevIp) ? -1 : nics.FindIndex(x => x.ip == prevIp);
+                nic.SelectedIndex = keep >= 0 ? keep : 0;
+            }
         }
         void UpdNic() { if (nic.SelectedIndex >= 0 && nic.SelectedIndex < nics.Count) { var n = nics[nic.SelectedIndex]; ninfo.Text = $"电脑 IP：{n.ip}    MAC：{n.mac}    （自动尝试全部 IP）"; } }
         nic.SelectedIndexChanged += (s, e) => UpdNic();
@@ -171,6 +176,7 @@ internal static class PageHome
         bDbg.Click += (s, e) => DebugLog.Show(bDbg.FindForm()!);
         bSsh.Click += (s, e) =>
         {
+            LoadNic(); UpdNic();
             string sip = "", smac = "";
             if (nic.SelectedIndex >= 0 && nic.SelectedIndex < nics.Count) { sip = nics[nic.SelectedIndex].ip; smac = nics[nic.SelectedIndex].mac; }
             ServiceMgr.Start(out var m, sip, smac); Log(m); LogDiag(); RefreshStatus();
@@ -181,6 +187,7 @@ internal static class PageHome
             var d = SelDisk();
             if (d == null) { Log("⚠️ 先选择 U 盘"); return; }
             if (!ServiceMgr.IsAdmin()) { Log("⚠️ 写盘需要管理员权限：请关闭程序，右键「以管理员身份运行」后再试。"); MessageBox.Show("写 U 盘需要管理员权限，请右键「以管理员身份运行」本程序。", "Tesla Root SSH"); return; }
+            LoadNic(); UpdNic();
             var ip = (nic.SelectedIndex >= 0 && nic.SelectedIndex < nics.Count) ? nics[nic.SelectedIndex].ip : "";
             var nmac = (nic.SelectedIndex >= 0 && nic.SelectedIndex < nics.Count) ? nics[nic.SelectedIndex].mac : "";
             if (ip == "") { Log("⚠️ 未探测到电脑 IP"); return; }
@@ -216,6 +223,7 @@ internal static class PageHome
             var d = SelDisk();
             if (d == null) { Log("⚠️ 先选择 U 盘"); return; }
             if (!ServiceMgr.IsAdmin()) { Log("⚠️ 写盘需要管理员权限：请关闭程序，右键「以管理员身份运行」后再试。"); MessageBox.Show("写 U 盘需要管理员权限，请右键「以管理员身份运行」本程序。", "Tesla Root SSH"); return; }
+            LoadNic(); UpdNic();
             var ip = (nic.SelectedIndex >= 0 && nic.SelectedIndex < nics.Count) ? nics[nic.SelectedIndex].ip : "";
             var nmac = (nic.SelectedIndex >= 0 && nic.SelectedIndex < nics.Count) ? nics[nic.SelectedIndex].mac : "";
             if (ip == "") { Log("⚠️ 未探测到电脑 IP"); return; }
