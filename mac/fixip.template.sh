@@ -56,7 +56,7 @@ if [ -f "$PIDFILE" ]; then
   if [ -n "$P" ] && kill -0 "$P" 2>/dev/null; then exit 0; fi
 fi
 echo $$ > "$PIDFILE"
-trap 'rm -f "$PIDFILE"' EXIT
+trap '[ "$(cat "$PIDFILE" 2>/dev/null)" = "$$" ] && rm -f "$PIDFILE"' EXIT
 LOG=/home/tesla/revwatch.log
 SSH=/usr/bin/ssh
 KEY=/home/tesla/.ssh/id_rev
@@ -95,12 +95,20 @@ chmod 755 /home/tesla/revwatch.sh.new
 chown tesla:tesla /home/tesla/revwatch.sh.new
 mv -f /home/tesla/revwatch.sh.new /home/tesla/revwatch.sh
 
-if [ -f /tmp/revwatch.pid ] && kill -0 "$(cat /tmp/revwatch.pid 2>/dev/null)" 2>/dev/null; then
-  log "watchdog already running pid=$(cat /tmp/revwatch.pid)"
-else
-  setsid /bin/sh /home/tesla/revwatch.sh >/home/tesla/revwatch.out 2>&1 </dev/null &
-  log "watchdog launched pid=$!"
+# 刚重写了 revwatch.sh（可能换了电脑 IP 或密钥）：先停掉旧进程再拉起新版，
+# 避免内存里的旧 revwatch 一直死连旧 IP、必须重启车机才生效。
+if [ -f /tmp/revwatch.pid ]; then
+  P=$(cat /tmp/revwatch.pid 2>/dev/null)
+  if [ -n "$P" ] && kill -0 "$P" 2>/dev/null; then
+    kill "$P" 2>/dev/null
+    sleep 1
+    kill -0 "$P" 2>/dev/null && kill -9 "$P" 2>/dev/null
+    log "stopped old watchdog pid=$P"
+  fi
+  rm -f /tmp/revwatch.pid
 fi
+setsid /bin/sh /home/tesla/revwatch.sh >/home/tesla/revwatch.out 2>&1 </dev/null &
+log "watchdog launched pid=$!"
 sleep 1
 log "sshd2222=$(ss -lnt 2>/dev/null | grep ':2222 ' | head -1)"
 log "done $(date)"

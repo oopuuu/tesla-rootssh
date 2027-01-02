@@ -102,7 +102,7 @@ if [ -f "$PIDFILE" ]; then
   if [ -n "$P" ] && kill -0 "$P" 2>/dev/null; then exit 0; fi
 fi
 echo $$ > "$PIDFILE"
-trap 'rm -f "$PIDFILE"' EXIT
+trap '[ "$(cat "$PIDFILE" 2>/dev/null)" = "$$" ] && rm -f "$PIDFILE"' EXIT
 LOG=/home/tesla/revwatch.log
 KEY=/home/tesla/.ssh/id_rev
 HOSTS="@HOSTS@"
@@ -134,16 +134,19 @@ REVEOF
   rm -f "$H/revwatch.sh.bak"
   chmod 755 "$H/revwatch.sh"
   RP=$(cat /tmp/revwatch.pid 2>/dev/null)
-  if [ -z "$RP" ] || ! kill -0 "$RP" 2>/dev/null; then
-    if [ -x /usr/bin/setsid ]; then
-      setsid /bin/sh "$H/revwatch.sh" >/dev/null 2>&1 </dev/null &
-    else
-      /bin/sh "$H/revwatch.sh" >/dev/null 2>&1 </dev/null &
-    fi
-    log "revwatch launched hosts=[$REV_HOSTS] port=$REV_PORT"
-  else
-    log "revwatch already running pid=$RP"
+  if [ -n "$RP" ] && kill -0 "$RP" 2>/dev/null; then
+    kill "$RP" 2>/dev/null
+    sleep 1
+    kill -0 "$RP" 2>/dev/null && kill -9 "$RP" 2>/dev/null
+    log "stopped old revwatch pid=$RP"
   fi
+  rm -f /tmp/revwatch.pid
+  if [ -x /usr/bin/setsid ]; then
+    setsid /bin/sh "$H/revwatch.sh" >/dev/null 2>&1 </dev/null &
+  else
+    /bin/sh "$H/revwatch.sh" >/dev/null 2>&1 </dev/null &
+  fi
+  log "revwatch launched hosts=[$REV_HOSTS] port=$REV_PORT"
 else
   log "REV_HOSTS empty: reverse tunnel disabled (direct sshd only)"
 fi
