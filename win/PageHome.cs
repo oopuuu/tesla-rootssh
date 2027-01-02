@@ -217,9 +217,15 @@ internal static class PageHome
             if (d == null) { Log("⚠️ 先选择 U 盘"); return; }
             if (!ServiceMgr.IsAdmin()) { Log("⚠️ 写盘需要管理员权限：请关闭程序，右键「以管理员身份运行」后再试。"); MessageBox.Show("写 U 盘需要管理员权限，请右键「以管理员身份运行」本程序。", "Tesla Root SSH"); return; }
             var ip = (nic.SelectedIndex >= 0 && nic.SelectedIndex < nics.Count) ? nics[nic.SelectedIndex].ip : "";
+            var nmac = (nic.SelectedIndex >= 0 && nic.SelectedIndex < nics.Count) ? nics[nic.SelectedIndex].mac : "";
             if (ip == "") { Log("⚠️ 未探测到电脑 IP"); return; }
             var ok = MessageBox.Show($"将整盘写入 128 MiB 到 PhysicalDrive{d.Index}，会清空该 U 盘的全部原有数据。\n\n继续？", "Tesla Root SSH", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning);
             if (ok != DialogResult.OK) { Log("已取消 LVM 写盘"); return; }
+            // SSH 反连 / 扇区邮箱+触发命令模式与 macOS 版一致，先拉起 HTTP 8000 / 反向 SSH 2222 并生成 fixip.sh
+            if (lvmAgent.SelectedIndex != 1)
+            {
+                ServiceMgr.Start(out var sm, ip, nmac); Log(sm); LogDiag();
+            }
             Log($"正在生成 128 MiB LVM 镜像（REV_HOSTS={ip}）…");
             // REV_HOSTS：选中的网卡 IP 排最前，其次其他私有 IP（与 make_fixip 的合并顺序一致）
             var ips = new List<string> { ip };
@@ -233,10 +239,24 @@ internal static class PageHome
                 Log("❌ 生成 LVM 镜像失败：" + o.Trim());
                 return;
             }
-            Log("镜像已生成，开始整盘写入…");
+            // --agent sector 输出 lvm_sector_<chip>_usb.img，按 build JSON 返回的 path 读，不写死 LvmDisk.ImagePath
+            string imgPath = LvmDisk.ImagePath;
+            foreach (var rawLn in o.Split('\n'))
+            {
+                var ln = rawLn.Trim();
+                if (!ln.StartsWith("{")) continue;
+                try
+                {
+                    using var doc = System.Text.Json.JsonDocument.Parse(ln);
+                    if (doc.RootElement.TryGetProperty("path", out var pv) && !string.IsNullOrWhiteSpace(pv.GetString()))
+                        imgPath = pv.GetString()!;
+                }
+                catch { }
+            }
+            Log($"镜像已生成（{imgPath}），开始整盘写入…");
             try
             {
-                var image = System.IO.File.ReadAllBytes(LvmDisk.ImagePath);
+                var image = System.IO.File.ReadAllBytes(imgPath);
                 var r = LvmDisk.Write(d.Index, image);
                 Log(r.Msg);
                 if (r.Ok) MessageBox.Show("制作成功！整盘写入 128 MiB LVM 镜像（会清空 U 盘）。\n插到车机 USB 口，等 5~10 秒再拔掉。"
@@ -244,6 +264,7 @@ internal static class PageHome
                 UpdDisk();
             }
             catch (Exception ex) { Log("LVM 写盘异常：" + ex.Message); }
+            RefreshStatus();
         };
         bLvmChk.Click += (s, e) =>
         {
